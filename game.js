@@ -5,7 +5,7 @@
   const ctx = canvas.getContext('2d');
   const $ = (id) => document.getElementById(id);
   const ui = {
-    score: $('score'), distance: $('distance'), goal: $('goalDistance'), hearts: $('hearts'), progress: $('progressFill'), pause: $('pauseBtn'), start: $('startScreen'),
+    score: $('score'), distance: $('distance'), goal: $('goalDistance'), hearts: $('hearts'), combo: $('combo'), progress: $('progressFill'), pause: $('pauseBtn'), start: $('startScreen'),
     pauseScreen: $('pauseScreen'), over: $('gameOverScreen'), finish: $('finishScreen'), select: $('stageSelectScreen'), toast: $('toast'),
     finalScore: $('finalScore'), finalDistance: $('finalDistance'), best: $('bestText'),
     stageLabel: $('stageLabel'), stageBanner: $('stageBanner'), winScore: $('winScore'), stageGrid: $('stageGrid'),
@@ -16,6 +16,10 @@
   let state = 'menu';
   let score = 0, available = 0, distance = 0, speed = 240, spawnTimer = 0, last = 0, time = 0;
   let backgroundOffset = 0, hearts = 3, shake = 0, safeLane = 1, jumpBuffer = 0;
+  // collected：本局撿到的道具原始分數（不含加分、不被扣分），用來算收集率與星等
+  let collected = 0, combo = 0, bestCombo = 0, readyTimer = 0;
+  // 連擊：連續撿到道具且沒被撞，每 COMBO_STEP 個加一次分；跳過危險物也有小獎勵
+  const COMBO_STEP = 5, COMBO_BONUS = 5, JUMP_BONUS = 2;
   // 跳躍：初速與重力一起調高，起跳更快、落地更俐落（滯空約 0.65 秒）
   const JUMP_V = 780, GRAVITY = 2400;
   // 判定：危險物從進入 HAZARD_RANGE 到經過角色中心之間，只要有一刻離地超過 AIRBORNE 就算跳過；
@@ -32,7 +36,7 @@
     { code: 'STAGE 04', name: '敖尹的足跡', length: 140, speed: [205, 265], gap: [1.0, .82], hazard: .6, wall: .2, snake: true },
     { code: 'FINAL', name: '找到敖尹！', length: 160, speed: [215, 285], gap: [.95, .76], hazard: .62, wall: .26, snake: true }
   ];
-  // 星等 = 本局拿到的分數 / 本局經過玩家身邊的道具總分
+  // 星等 = 本局撿到的道具分數 / 本局經過玩家身邊的道具總分（連擊、跳躍加分與扣分都不影響星等）
   const starRatios = [.4, .65, .85];
   const SAVE_KEY = 'forest-runner-progress', SOUND_KEY = 'forest-runner-sound';
   function loadProgress() {
@@ -50,12 +54,24 @@
     try { localStorage.setItem(SAVE_KEY, JSON.stringify(progress)); } catch (e) { /* 無法存檔時仍可繼續遊玩 */ }
   }
   const progress = loadProgress();
-  let objects = [], particles = [], floaters = [], scenery = [], toastTimer = null;
+  let objects = [], particles = [], floaters = [], toastTimer = null;
   const art = {
     character: Object.assign(new Image(), { src: 'assets/character-sheet.png' }),
     objects: Object.assign(new Image(), { src: 'assets/object-sheet-v2.png' }),
-    background: Object.assign(new Image(), { src: 'assets/forest-loop.png' })
+    background: null // 由 selectBackground 載入後，換成 makeSeamless 做好的無縫圖塊
   };
+  // 背景圖的上下緣本來接不起來；把最底下一段淡入疊到最上面，就能同方向一直往下接，不必上下翻轉
+  function makeSeamless(img) {
+    const w = img.naturalWidth, h = img.naturalHeight, blend = Math.round(h * .12), tile = document.createElement('canvas');
+    tile.width = w; tile.height = h - blend;
+    const t = tile.getContext('2d'); t.drawImage(img, 0, 0);
+    const strip = document.createElement('canvas'); strip.width = w; strip.height = blend;
+    const c = strip.getContext('2d'); c.drawImage(img, 0, h - blend, w, blend, 0, 0, w, blend);
+    const fade = c.createLinearGradient(0, 0, 0, blend); fade.addColorStop(0, 'rgba(0,0,0,0)'); fade.addColorStop(1, 'rgba(0,0,0,1)');
+    c.globalCompositeOperation = 'destination-out'; c.fillStyle = fade; c.fillRect(0, 0, w, blend);
+    t.drawImage(strip, 0, 0);
+    return tile;
+  }
   const lanes = [-0.29, 0, 0.29];
   const backgrounds = [
     { id: 'original', name: '原版森林', src: 'assets/forest-loop.png' },
@@ -64,7 +80,8 @@
     { id: 'mist', name: '薄霧森林', src: 'assets/forest-mist.png' }
   ];
   const BACKGROUND_KEY = 'forest-runner-background';
-  let backgroundChoice = 'original', backgroundRequest = 0;
+  // backgroundChoice：選單上選的；backgroundShown：畫面上實際載入成功的
+  let backgroundChoice = 'original', backgroundShown = 'original', backgroundRequest = 0;
   try { backgroundChoice = localStorage.getItem(BACKGROUND_KEY) || 'original'; } catch (e) { /* 使用原版 */ }
   if (!backgrounds.some(b => b.id === backgroundChoice)) backgroundChoice = 'original';
   function selectBackground(id) {
@@ -74,12 +91,13 @@
     document.querySelectorAll('.background-status').forEach(el => { el.textContent = '背景載入中…'; });
     next.onload = () => {
       if (request !== backgroundRequest) return;
-      art.background = next; backgroundOffset = 0; backgroundChoice = id;
+      art.background = makeSeamless(next); backgroundOffset = 0; backgroundChoice = backgroundShown = id;
       try { localStorage.setItem(BACKGROUND_KEY, id); } catch (e) { /* 本次仍可切換 */ }
       syncBackgroundControls();
     };
     next.onerror = () => {
       if (request !== backgroundRequest) return;
+      backgroundChoice = backgroundShown; // 選單退回畫面上實際顯示的背景
       syncBackgroundControls();
       document.querySelectorAll('.background-status').forEach(el => { el.textContent = '載入失敗，保留目前背景'; });
     };
@@ -97,7 +115,7 @@
   selectBackground(backgroundChoice);
   const player = { lane: 1, x: 0, y: 0, targetX: 0, jump: 0, jumpV: 0, hurt: 0 };
   const pickupDefs = {
-    pancake: { score: 10, label: '+10' }, berry: { score: 5, label: '+5' }, acorn: { score: 1, label: '+1' }
+    pancake: { score: 10, label: '+10' }, berry: { score: 5, label: '+5' }, acorn: { score: 1, label: '+1' }, heart: { score: 0, label: '' }
   };
   const enemyDefs = {
     bear: { score: -5, label: '-5' }, snake: { score: -3, label: '-3' }, caterpillar: { score: -1, label: '-1' }
@@ -117,11 +135,22 @@
       o.connect(g).connect(ac.destination); o.start(t); o.stop(t + dur);
     } catch (e) { /* 不支援音效時靜音遊玩 */ }
   }
+  // 手機（尤其 iOS）只允許在手指點擊的當下啟動音效，所以每次觸碰都確認一次
+  function unlockAudio() {
+    if (!sound.on) return;
+    try {
+      sound.ac = sound.ac || new (window.AudioContext || window.webkitAudioContext)();
+      if (sound.ac.state !== 'running') sound.ac.resume();
+    } catch (e) { /* 不支援音效時靜音遊玩 */ }
+  }
+  ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown'].forEach(n => addEventListener(n, unlockAudio, { capture: true, passive: true }));
   const sfx = {
     pickup: (big) => { tone(big ? 784 : 660, .08, 'triangle'); tone(big ? 1175 : 990, .12, 'triangle', .06, 0, .07); },
     jump: () => tone(340, .12, 'square', .03, 720),
     enemy: () => tone(220, .22, 'sawtooth', .05, 90),
     crash: () => tone(150, .4, 'square', .07, 45),
+    combo: () => { tone(880, .07, 'triangle', .05); tone(1320, .14, 'triangle', .05, 0, .06); },
+    heart: () => { tone(523, .1, 'sine', .07); tone(784, .2, 'sine', .07, 0, .09); },
     win: () => [523, 659, 784, 1047].forEach((f, i) => tone(f, .18, 'triangle', .06, 0, i * .11))
   };
   function renderSoundButtons() {
@@ -142,33 +171,34 @@
     player.y = H * .73;
     player.targetX = laneX(player.lane);
     if (!player.x) player.x = player.targetX;
-    initScenery();
   }
   function laneX(lane) { return W * (.5 + lanes[lane]); }
-  function initScenery() {
-    scenery = Array.from({ length: 22 }, (_, i) => ({
-      x: Math.random() < .5 ? Math.random() * W * .18 : W * (.82 + Math.random() * .18),
-      y: i / 22 * H, size: 12 + Math.random() * 14, kind: Math.random() < .48 ? 'bush' : 'flower'
-    }));
-  }
 
   function reset(stageIndex = currentStage) {
     // 開場留 1.3 秒給關卡橫幅，避免一開始就撞上東西
     score = 0; available = 0; distance = 0; speed = stages[stageIndex].speed[0]; spawnTimer = 1.3; objects = []; particles = []; floaters = [];
     backgroundOffset = 0; hearts = MAX_HEARTS; shake = 0; safeLane = 1; jumpBuffer = 0;
+    collected = 0; combo = 0; bestCombo = 0; readyTimer = 0;
     currentStage = stageIndex; ui.stageLabel.textContent = stages[currentStage].code;
     player.lane = 1; player.x = player.targetX = laneX(1); player.jump = player.jumpV = player.hurt = 0;
     updateHUD();
   }
   function startGame(stageIndex = currentStage) {
-    if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+    blurFocus();
     reset(stageIndex); state = 'playing'; closeOverlays(); enterStage(stageIndex); last = performance.now();
   }
   function closeOverlays() { [ui.start, ui.pauseScreen, ui.over, ui.finish, ui.select].forEach(e => e.classList.remove('is-visible')); }
   function showHome() { state = 'menu'; closeOverlays(); renderStageSelect(); ui.start.classList.add('is-visible'); }
   function showStageSelect() { state = 'menu'; closeOverlays(); renderStageSelect(); ui.select.classList.add('is-visible'); }
-  function pauseGame() { if (state !== 'playing') return; state = 'paused'; ui.pauseScreen.classList.add('is-visible'); }
-  function resumeGame() { if (state !== 'paused') return; state = 'playing'; ui.pauseScreen.classList.remove('is-visible'); last = performance.now(); }
+  function blurFocus() { if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); }
+  function pauseGame() { if (state !== 'playing' && state !== 'ready') return; state = 'paused'; ui.pauseScreen.classList.add('is-visible'); }
+  // 繼續時先停 0.8 秒讓手指回到位置，不會一按繼續就撞上
+  function resumeGame() {
+    if (state !== 'paused') return;
+    blurFocus(); state = 'ready'; readyTimer = .8; ui.pauseScreen.classList.remove('is-visible'); last = performance.now();
+    ui.stageBanner.textContent = '準備…'; ui.stageBanner.classList.add('show');
+    clearTimeout(stageBannerTimer); stageBannerTimer = setTimeout(() => ui.stageBanner.classList.remove('show'), 800);
+  }
   function gameOver() {
     if (state !== 'dying') return;
     state = 'over';
@@ -189,8 +219,8 @@
   function finishGame() {
     if (state !== 'playing') return;
     state = 'won';
-    const stage = stages[currentStage];
-    const ratio = available > 0 ? score / available : 0;
+    const stage = stages[currentStage], isLast = currentStage === stages.length - 1;
+    const ratio = available > 0 ? Math.min(1, collected / available) : 0;
     const earned = starRatios.filter(r => ratio >= r).length;
     const isRecord = score > (progress.scores[currentStage] || 0);
     progress.scores[currentStage] = Math.max(progress.scores[currentStage] || 0, score);
@@ -199,11 +229,11 @@
     saveProgress();
     ui.winScore.textContent = score;
     ui.completeCode.textContent = `${stage.code} CLEAR`;
-    ui.completeTitle.textContent = currentStage === 4 ? '找到敖尹了！' : `${stage.name}完成！`;
-    ui.completeMessage.textContent = currentStage === 4 ? '敖尹在森林深處等著小煎餅。' : '下一段森林道路已經開啟。';
+    ui.completeTitle.textContent = isLast ? '找到敖尹了！' : `${stage.name}完成！`;
+    ui.completeMessage.textContent = isLast ? '敖尹在森林深處等著小煎餅。' : '下一段森林道路已經開啟。';
     ui.stars.textContent = `${'★'.repeat(earned)}${'☆'.repeat(3-earned)}`;
     const nextRatio = starRatios[earned];
-    ui.collect.textContent = `收集率 ${Math.round(ratio * 100)}%` + (isRecord ? '｜新紀錄！' : '') + (nextRatio ? `｜${Math.round(nextRatio * 100)}% 可得 ${earned + 1} 星` : '');
+    ui.collect.textContent = `收集率 ${Math.round(ratio * 100)}%` + (bestCombo >= COMBO_STEP ? `｜最高 ${bestCombo} 連擊` : '') + (isRecord ? '｜新紀錄！' : '') + (nextRatio ? `｜${Math.round(nextRatio * 100)}% 可得 ${earned + 1} 星` : '');
     ui.next.hidden = currentStage >= stages.length - 1;
     burst(player.x, player.y - 35, '#ffe28b', 24);
     sfx.win();
@@ -247,6 +277,15 @@
       const hazardLanes = Math.random() < stage.wall ? others : [others[Math.floor(Math.random() * 2)]];
       hazardLanes.forEach(l => objects.push({ ...randomHazard(stage), lane: l, y: -90, hit: false, phase: 0 }));
       lane = hazardLanes[0];
+    } else if (hearts < MAX_HEARTS && Math.random() < .12) {
+      // 少了心才會出現補心，放在活路上保證拿得到
+      lane = safeLane;
+      objects.push({ type: 'pickup', kind: 'heart', lane, y: -90, hit: false, phase: 0 });
+    } else if (Math.random() < .3) {
+      // 橡果路線：沿著活路排一串，順便提示安全的走法
+      lane = safeLane;
+      for (let i = 0; i < 3; i++) objects.push({ type: 'pickup', kind: 'acorn', lane, y: -90 - i * 62, hit: false, phase: i * .9 });
+      return .3; // 路線比較長，下一排晚一點出現
     } else {
       const r = Math.random(); lane = Math.floor(Math.random() * 3);
       objects.push({ type: 'pickup', kind: r < .19 ? 'pancake' : r < .52 ? 'berry' : 'acorn', lane, y: -90, hit: false, phase: Math.random() * 6.28 });
@@ -256,17 +295,19 @@
       const pk = Math.random() < .3 ? 'berry' : 'acorn';
       objects.push({ type: 'pickup', kind: pk, lane: openLane, y: -150, hit: false, phase: 0 });
     }
+    return 0;
   }
 
   function update(dt) {
     time += dt;
     shake = Math.max(0, shake - dt);
     if (state === 'dying') { player.hurt = Math.max(0, player.hurt - dt); updateParticles(dt); return; }
+    if (state === 'ready') { readyTimer -= dt; if (readyTimer <= 0) state = 'playing'; return; }
     if (state !== 'playing') return;
     const stage = stages[currentStage];
-    const tileHeight = art.background.naturalWidth ? W * art.background.naturalHeight / art.background.naturalWidth : H;
+    const tileHeight = art.background ? W * art.background.height / art.background.width : H;
     backgroundOffset += speed * dt * .38;
-    while (backgroundOffset >= tileHeight * 2) backgroundOffset -= tileHeight * 2;
+    while (backgroundOffset >= tileHeight) backgroundOffset -= tileHeight;
     distance += dt * speed * .032;
     const p = Math.min(1, distance / stage.length);
     speed = stage.speed[0] + (stage.speed[1] - stage.speed[0]) * p;
@@ -280,7 +321,7 @@
     }
     player.hurt = Math.max(0, player.hurt - dt);
     spawnTimer -= dt;
-    if (spawnTimer <= 0) { spawnObject(); spawnTimer = stage.gap[0] + (stage.gap[1] - stage.gap[0]) * p + Math.random() * .3; }
+    if (spawnTimer <= 0) { const extra = spawnObject(); spawnTimer = stage.gap[0] + (stage.gap[1] - stage.gap[0]) * p + Math.random() * .3 + extra; }
 
     for (const o of objects) {
       o.y += speed * dt;
@@ -289,13 +330,13 @@
         const dy = o.y - player.y;
         if (o.type === 'pickup') { if (Math.abs(dy) < PICKUP_RANGE) collide(o); }
         else if (dy > -HAZARD_RANGE && dy < HAZARD_RANGE) {
-          if (player.jump > AIRBORNE) { o.cleared = true; floatText(player.x, player.y - player.jump - 70, '跳過！', '#dff3c4'); }
+          if (player.jump > AIRBORNE) { o.cleared = true; score += JUMP_BONUS; floatText(player.x, player.y - player.jump - 70, `跳過！+${JUMP_BONUS}`, '#dff3c4'); }
           else if (dy >= 0) collide(o);
         }
       }
       if (state !== 'playing') break;
       // 錯過的道具也算進本局可拿總分
-      if (o.type === 'pickup' && !o.counted && o.y > player.y + 43) { o.counted = true; available += pickupDefs[o.kind].score; }
+      if (o.type === 'pickup' && !o.counted && o.y > player.y + PICKUP_RANGE) { o.counted = true; available += pickupDefs[o.kind].score; }
     }
     objects = objects.filter(o => o.y < H + 130 && !o.remove);
     updateParticles(dt);
@@ -310,11 +351,24 @@
 
   function collide(o) {
     if (o.type === 'pickup') {
-      o.hit = o.remove = o.counted = true; score += pickupDefs[o.kind].score; available += pickupDefs[o.kind].score;
-      floatText(laneX(o.lane), o.y - 30, pickupDefs[o.kind].label, '#fff1b0'); burst(laneX(o.lane), o.y, '#ffe08b', 10); sfx.pickup(o.kind === 'pancake');
+      o.hit = o.remove = o.counted = true;
+      if (o.kind === 'heart') {
+        hearts = Math.min(MAX_HEARTS, hearts + 1);
+        floatText(laneX(o.lane), o.y - 30, '❤ +1', '#ffb3ad'); burst(laneX(o.lane), o.y, '#ff9c94', 12); sfx.heart();
+        return;
+      }
+      const base = pickupDefs[o.kind].score;
+      score += base; collected += base; available += base;
+      floatText(laneX(o.lane), o.y - 30, pickupDefs[o.kind].label, '#fff1b0'); burst(laneX(o.lane), o.y, '#ffe08b', 10);
+      combo++; bestCombo = Math.max(bestCombo, combo);
+      if (combo % COMBO_STEP === 0) {
+        score += COMBO_BONUS; floatText(player.x, player.y - 105, `${combo} 連擊 +${COMBO_BONUS}`, '#ffd98a'); sfx.combo();
+        ui.combo.classList.add('pop'); setTimeout(() => ui.combo.classList.remove('pop'), 160);
+      } else sfx.pickup(o.kind === 'pancake');
     } else {
       o.hit = true;
       if (player.hurt > 0) return; // 受傷後短暫無敵，閃爍期間直接穿過
+      combo = 0;
       if (o.type === 'enemy') {
         score = Math.max(0, score + enemyDefs[o.kind].score); floatText(player.x, player.y - 70, enemyDefs[o.kind].label, '#ffb3a6');
         player.hurt = .75; shake = .18; burst(player.x, player.y, '#ef9181', 8); sfx.enemy();
@@ -335,6 +389,7 @@
     ui.progress.style.width = `${Math.min(100, distance / stage.length * 100)}%`;
     ui.hearts.textContent = '❤'.repeat(Math.max(0, hearts)) + '♡'.repeat(Math.max(0, MAX_HEARTS - hearts));
     ui.hearts.hidden = MAX_HEARTS <= 1;
+    ui.combo.textContent = combo >= 2 ? `連擊 ×${combo}` : ''; ui.combo.classList.toggle('show', combo >= 2);
   }
   function showToast(text, bad) {
     clearTimeout(toastTimer); ui.toast.textContent = text; ui.toast.style.color = bad ? '#9f433b' : '#48683e'; ui.toast.classList.add('show');
@@ -345,17 +400,12 @@
 
   function roundedRect(x,y,w,h,r,fill) { ctx.beginPath(); ctx.roundRect(x,y,w,h,r); ctx.fillStyle=fill; ctx.fill(); }
   function drawGround() {
-    if (art.background.complete && art.background.naturalWidth) {
-      const tileHeight = W * art.background.naturalHeight / art.background.naturalWidth;
+    if (art.background) {
+      const tileHeight = W * art.background.height / art.background.width;
       ctx.imageSmoothingEnabled = false;
-      for (let j = -2; j <= Math.ceil(H / tileHeight); j++) {
-        const y = backgroundOffset + j * tileHeight;
-        // 相鄰圖塊上下鏡射，讓生成素材的接邊連續；兩張為一個循環。
-        ctx.save();
-        ctx.translate(0, y + (j % 2 !== 0 ? tileHeight : 0));
-        if (j % 2 !== 0) ctx.scale(1, -1);
-        ctx.drawImage(art.background, 0, 0, W, tileHeight);
-        ctx.restore();
+      // 每張都同方向；取整數位置並多畫 1px，避免圖塊之間出現細縫
+      for (let y = Math.floor(backgroundOffset % tileHeight - tileHeight); y < H; y += tileHeight) {
+        ctx.drawImage(art.background, 0, Math.floor(y), W, Math.ceil(tileHeight) + 1);
       }
     } else {
       ctx.fillStyle = '#91a876'; ctx.fillRect(0,0,W,H);
@@ -364,15 +414,17 @@
     ctx.strokeStyle='rgba(247,240,195,.11)'; ctx.lineWidth=2; ctx.setLineDash([5,22]);
     for (let i=1;i<3;i++){ctx.beginPath();ctx.moveTo(W*(.5+(i-1.5)*.29),0);ctx.lineTo(W*(.5+(i-1.5)*.29),H);ctx.stroke();} ctx.setLineDash([]);
   }
-  function drawScenery(s) {
-    ctx.save(); ctx.globalAlpha = s.kind === 'bush' ? .48 : .72;
-    if(s.kind==='bush') { ctx.fillStyle='#315943'; ctx.beginPath(); ctx.arc(s.x,s.y,s.size*.6,0,7);ctx.arc(s.x+s.size*.55,s.y+3,s.size*.55,0,7);ctx.arc(s.x+s.size*.25,s.y-s.size*.35,s.size*.55,0,7);ctx.fill(); ctx.fillStyle='#6f9165';ctx.beginPath();ctx.arc(s.x+s.size*.1,s.y-s.size*.3,s.size*.25,0,7);ctx.fill(); }
-    else { ctx.strokeStyle='#527451';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(s.x,s.y+8);ctx.lineTo(s.x,s.y-6);ctx.stroke();ctx.fillStyle=Math.sin(s.x)>0?'#f3e7b6':'#e9a58d';for(let i=0;i<4;i++){ctx.beginPath();ctx.arc(s.x+Math.cos(i*1.57)*4,s.y-8+Math.sin(i*1.57)*4,3,0,7);ctx.fill();}ctx.fillStyle='#f0c96e';ctx.beginPath();ctx.arc(s.x,s.y-8,2,0,7);ctx.fill(); }
-    ctx.restore();
-  }
   function drawObject(o) {
     const x=laneX(o.lane), y=o.y + (o.type==='pickup'?Math.sin(o.phase)*5:0); ctx.save(); ctx.translate(x,y);
     if(o.hit) ctx.globalAlpha=.3;
+    if (o.kind === 'heart') {
+      // 道具圖沒有愛心，用像素方塊畫一顆
+      const px = 6, rows = ['0110110', '1111111', '1111111', '0111110', '0011100', '0001000'], pulse = 1 + Math.sin(o.phase * 1.5) * .08;
+      ctx.scale(pulse, pulse);
+      ctx.fillStyle = 'rgba(34,49,38,.25)'; ctx.beginPath(); ctx.ellipse(0, 30, 20, 6, 0, 0, 7); ctx.fill();
+      rows.forEach((row, r) => [...row].forEach((c, i) => { if (c === '1') { ctx.fillStyle = r === 1 && i === 1 ? '#ffd9d4' : '#f0655f'; ctx.fillRect((i - 3.5) * px, (r - 3) * px, px, px); } }));
+      ctx.restore(); return;
+    }
     const spriteIndex = { pancake:0, berry:1, acorn:2, bear:3, snake:4, caterpillar:5, rock:6, log:7 }[o.kind];
     if (art.objects.complete && art.objects.naturalWidth && spriteIndex !== undefined) {
       const sw = art.objects.naturalWidth / 3, sh = art.objects.naturalHeight / 3;
@@ -440,11 +492,14 @@
   $('gameOverHomeBtn').onclick=showStageSelect;
   $('finishHomeBtn').onclick=showStageSelect;
   $('nextStageBtn').onclick=()=>startGame(Math.min(stages.length-1,currentStage+1));
-  $('resumeBtn').onclick=resumeGame;ui.pause.onclick=()=>state==='paused'?resumeGame():pauseGame();
+  $('resumeBtn').onclick=resumeGame;ui.pause.onclick=()=>{blurFocus();state==='paused'?resumeGame():pauseGame();};
   document.querySelectorAll('.sound-toggle').forEach(b=>b.onclick=toggleSound); renderSoundButtons();
   addEventListener('keydown',e=>{
     if (e.target instanceof HTMLElement && e.target.closest('select, input, textarea')) return;
     const k=e.key.length===1?e.key.toLowerCase():e.key;
+    // 焦點在按鈕上時，Enter／空白鍵交給那顆按鈕自己處理，不搶走
+    const onButton=e.target instanceof HTMLElement&&!!e.target.closest('button');
+    if(onButton&&(k==='Enter'||k===' '))return;
     if(['ArrowLeft','ArrowRight','ArrowUp',' '].includes(k))e.preventDefault();
     if(k==='ArrowLeft'||k==='a')move(-1);if(k==='ArrowRight'||k==='d')move(1);if(k===' '||k==='ArrowUp'||k==='w')jump();
     if(k==='Escape'||k==='p')state==='paused'?resumeGame():pauseGame();
@@ -457,5 +512,6 @@
   jumpBtn.addEventListener('pointerdown',e=>{e.preventDefault();e.stopPropagation();jumpBtn.classList.add('is-pressed');jump();});
   ['pointerup','pointercancel','pointerleave'].forEach(n=>jumpBtn.addEventListener(n,()=>jumpBtn.classList.remove('is-pressed')));
   document.addEventListener('visibilitychange',()=>{if(document.hidden)pauseGame();});
+  const heartCount=$('heartCount');if(heartCount)heartCount.textContent=MAX_HEARTS;
   addEventListener('resize',resize);resize();renderStageSelect();requestAnimationFrame(loop);
 })();

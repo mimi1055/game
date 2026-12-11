@@ -115,7 +115,10 @@
     // 介於原版與簡約之間的樣張
     { id: 'cozy-warm', name: '清爽・暖綠（樣張）', src: 'assets/forest-cozy-warm.png', blend: .06 },
     // 依參考圖風格、細節略少的樣張
-    { id: 'ref-warm', name: '參考圖風格（樣張）', src: 'assets/forest-ref-warm.png', blend: .1 }
+    { id: 'ref-warm', name: '參考圖風格（樣張）', src: 'assets/forest-ref-warm.png', blend: .1 },
+    // 樹線交錯、有花和樹樁的樣張；每隔一段左右鏡射。裁切版裁掉左右兩邊，畫面放大約 1.3 倍
+    { id: 'wild-warm', name: '交錯樹林（原圖）', src: 'assets/forest-wild-warm.png', blend: .1, mirror: true },
+    { id: 'wild-warm-crop', name: '交錯樹林（裁切）', src: 'assets/forest-wild-warm-crop.png', blend: .1, mirror: true }
   ];
   const BACKGROUND_KEY = 'forest-runner-background';
   // backgroundChoice：選單上選的；backgroundShown：畫面上實際載入成功的

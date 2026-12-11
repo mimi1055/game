@@ -103,6 +103,22 @@ button { font: inherit; color: inherit; border: 0; cursor: pointer; user-select:
 .toast { position: absolute; z-index: 5; left: 50%; top: 23%; transform: translate(-50%, 12px) scale(.9); padding: 9px 15px; border-radius: 999px; opacity: 0; white-space: nowrap; color: #39483d; background: rgba(250,245,221,.94); font-weight: 900; box-shadow: 0 5px 14px rgba(31,44,35,.2); transition: .18s; pointer-events: none; }
 .toast.show { opacity: 1; transform: translate(-50%, 0) scale(1); }
 
+/* 教學關卡：提示框、可點區域的亮框、跳躍鈕閃爍 */
+.is-tutorial .distance, .is-tutorial .progress-bar { visibility: hidden; }
+.teach-zone { position: absolute; z-index: 3; top: 0; bottom: 0; left: 0; width: 50%; opacity: 0; pointer-events: none; background: rgba(255,244,190,.2); box-shadow: inset 0 0 0 4px rgba(255,244,190,.85); }
+.teach-zone.left, .teach-zone.right, .teach-zone.both { animation: teach-blink .7s ease-in-out infinite alternate; }
+.teach-zone.right { left: 50%; }
+.teach-zone.both { width: 100%; }
+.teach-tip { position: absolute; z-index: 6; left: 50%; top: 27%; width: min(88%, 370px); transform: translate(-50%, -6px) scale(.96); padding: 14px 16px; border: 2px solid rgba(255,255,255,.75); border-radius: 18px; opacity: 0; color: #334438; background: rgba(248,243,220,.97); text-align: center; font-size: 17px; font-weight: 800; line-height: 1.65; box-shadow: 0 9px 24px rgba(22,37,27,.3); pointer-events: none; transition: opacity .2s, transform .2s; }
+.teach-tip.show { opacity: 1; transform: translate(-50%, 0) scale(1); }
+.teach-tip.nudge { animation: teach-nudge .3s; }
+.teach-tip b { color: #b5642c; }
+.teach-tip small { display: block; color: #6b7f68; font-size: 12px; }
+.jump-button.teach-pulse { border-color: #ffe9a8; background: rgba(255,233,168,.5); animation: teach-pulse .6s ease-in-out infinite alternate; }
+@keyframes teach-blink { from { opacity: .35; } to { opacity: 1; } }
+@keyframes teach-pulse { from { box-shadow: 0 0 0 0 rgba(255,233,168,.6); } to { box-shadow: 0 0 0 16px rgba(255,233,168,.25); } }
+@keyframes teach-nudge { 25% { transform: translate(calc(-50% - 7px), 0); } 75% { transform: translate(calc(-50% + 7px), 0); } }
+
 @media (min-width: 700px) {
   .game-shell { height: min(100dvh, 900px); border-radius: 24px; border: 6px solid #e8ead8; }
 }

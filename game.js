@@ -5,19 +5,19 @@
   const ctx = canvas.getContext('2d');
   const $ = (id) => document.getElementById(id);
   const ui = {
-    score: $('score'), distance: $('distance'), goal: $('goalDistance'), hearts: $('hearts'), combo: $('combo'), progress: $('progressFill'), pause: $('pauseBtn'), start: $('startScreen'),
+    score: $('score'), goal: $('goalDistance'), hearts: $('hearts'), combo: $('combo'), progress: $('progressFill'), pause: $('pauseBtn'), start: $('startScreen'),
     pauseScreen: $('pauseScreen'), over: $('gameOverScreen'), finish: $('finishScreen'), select: $('stageSelectScreen'), toast: $('toast'),
     finalScore: $('finalScore'), finalDistance: $('finalDistance'), best: $('bestText'),
+    shell: document.querySelector('.game-shell'), teachTip: $('teachTip'), teachZone: $('teachZone'), jumpBtn: $('jumpBtn'),
     stageLabel: $('stageLabel'), stageBanner: $('stageBanner'), winScore: $('winScore'), stageGrid: $('stageGrid'),
     completeCode: $('completeCode'), completeTitle: $('completeTitle'), completeMessage: $('completeMessage'), stars: $('starResult'), collect: $('collectText'), next: $('nextStageBtn')
   };
 
   let W = 390, H = 760, dpr = 1;
   let state = 'menu';
-  let score = 0, available = 0, distance = 0, speed = 240, spawnTimer = 0, last = 0, time = 0;
+  let score = 0, speed = 240, spawnTimer = 0, last = 0, time = 0;
   let backgroundOffset = 0, hearts = 3, shake = 0, safeLane = 1, jumpBuffer = 0;
-  // collected：本局撿到的道具原始分數（不含加分、不被扣分），用來算收集率與星等
-  let collected = 0, combo = 0, bestCombo = 0, readyTimer = 0;
+  let combo = 0, bestCombo = 0, readyTimer = 0;
   // 連擊：連續撿到道具且沒被撞，每 COMBO_STEP 個加一次分；跳過危險物也有小獎勵
   const COMBO_STEP = 5, COMBO_BONUS = 5, JUMP_BONUS = 2;
   // 跳躍：初速與重力一起調高，起跳更快、落地更俐落（滯空約 0.65 秒）
@@ -28,16 +28,33 @@
   let currentStage = 0, stageBannerTimer = null;
   // 每顆心可承受一次石頭／木頭撞擊；改成 1 即回到「一撞就結束」
   const MAX_HEARTS = 3;
-  // speed / gap：關卡開頭 → 終點的跑速與生成間隔；hazard：生成物中危險物比例；wall：一次擋住兩條路的機率
+  // target：過關需要的分數，沒有距離或時間限制；心扣完就重來
+  // speed / gap：分數 0 → 達標之間的跑速與生成間隔；hazard：生成物中危險物比例；wall：一次擋住兩條路的機率
   const stages = [
-    { code: 'STAGE 01', name: '森林入口', length: 90, speed: [170, 210], gap: [1.25, 1.05], hazard: .5, wall: 0 },
-    { code: 'STAGE 02', name: '迷路的小徑', length: 110, speed: [185, 230], gap: [1.15, .95], hazard: .55, wall: .08 },
-    { code: 'STAGE 03', name: '深林區域', length: 125, speed: [195, 250], gap: [1.08, .88], hazard: .58, wall: .14, snake: true },
-    { code: 'STAGE 04', name: '敖尹的足跡', length: 140, speed: [205, 265], gap: [1.0, .82], hazard: .6, wall: .2, snake: true },
-    { code: 'FINAL', name: '找到敖尹！', length: 160, speed: [215, 285], gap: [.95, .76], hazard: .62, wall: .26, snake: true }
+    { code: 'STAGE 01', name: '森林入口', target: 40, speed: [170, 210], gap: [1.25, 1.05], hazard: .5, wall: 0 },
+    { code: 'STAGE 02', name: '迷路的小徑', target: 55, speed: [185, 230], gap: [1.15, .95], hazard: .55, wall: .08 },
+    { code: 'STAGE 03', name: '深林區域', target: 70, speed: [195, 250], gap: [1.08, .88], hazard: .58, wall: .14, snake: true },
+    { code: 'STAGE 04', name: '敖尹的足跡', target: 85, speed: [205, 265], gap: [1.0, .82], hazard: .6, wall: .2, snake: true },
+    { code: 'FINAL', name: '找到敖尹！', target: 100, speed: [215, 285], gap: [.95, .76], hazard: .62, wall: .26, snake: true }
   ];
-  // 星等 = 本局撿到的道具分數 / 本局經過玩家身邊的道具總分（連擊、跳躍加分與扣分都不影響星等）
-  const starRatios = [.4, .65, .85];
+  // 教學關卡：不在關卡清單裡，用 currentStage = TUTORIAL(-1) 表示；物件照 tutorialSteps 的腳本出現
+  const TUTORIAL = -1, TUTORIAL_KEY = 'forest-runner-tutorial';
+  const tutorialStage = { code: '教學', name: '跟著提示動動看', target: Infinity, speed: [165, 165], gap: [9, 9], hazard: 0, wall: 0 };
+  const stageAt = (i) => i < 0 ? tutorialStage : stages[i];
+  // trigger：物件離角色多近（px，負值＝還在前方）時暫停並跳出提示；玩家做對動作才繼續
+  const tutorialSteps = [
+    { make: 'pickup', kind: 'pancake', dir: -1, trigger: -210, text: '🥞 煎餅 <b>+10 分</b>！' },
+    { make: 'pickup', kind: 'berry', dir: 1, trigger: -210, text: '🫐 藍莓 <b>+5</b>、🌰 橡果 <b>+1</b>' },
+    { make: 'wall', kind: 'log', trigger: -80, text: '木頭、石頭撞到會少一顆 ❤' },
+    { make: 'enemy', kind: 'bear', trigger: -200, text: '熊、蛇、毛毛蟲會<b>扣分</b>' },
+    { make: 'trail' }
+  ];
+  const teachActions = {
+    left: ['👈 點畫面<b>左半邊</b>，往左移', '鍵盤：←'], right: ['點畫面<b>右半邊</b>，往右移 👉', '鍵盤：→'],
+    jump: ['按下方 <b>JUMP</b> 跳過去（跳過 +2 分）', '鍵盤：空白鍵'], move: ['點左邊或右邊，<b>換線閃開</b>', '鍵盤：← →']
+  };
+  let tutorial = null, pausedFrom = 'playing';
+  // 星等 = 過關時剩下的 ❤ 數（最多 3 星）
   const SAVE_KEY = 'forest-runner-progress', SOUND_KEY = 'forest-runner-sound';
   function loadProgress() {
     let saved = null;
@@ -45,9 +62,10 @@
     if (!saved || typeof saved !== 'object') saved = {};
     const list = (arr) => stages.map((_, i) => Math.max(0, Number(Array.isArray(arr) ? arr[i] : 0) || 0));
     return {
+      version: 2,
       unlocked: Math.max(0, Math.min(stages.length - 1, Number(saved.unlocked) || 0)),
-      scores: list(saved.scores),
-      stars: list(saved.stars).map(s => Math.min(3, s))
+      // 舊版星等是用收集率算的，規則不同：保留解鎖進度，星等歸零重拿
+      stars: saved.version === 2 ? list(saved.stars).map(s => Math.min(3, s)) : stages.map(() => 0)
     };
   }
   function saveProgress() {
@@ -61,15 +79,26 @@
     background: null // 由 selectBackground 載入後，換成 makeSeamless 做好的無縫圖塊
   };
   // 背景圖的上下緣本來接不起來；把最底下一段淡入疊到最上面，就能同方向一直往下接，不必上下翻轉
-  function makeSeamless(img) {
-    const w = img.naturalWidth, h = img.naturalHeight, blend = Math.round(h * .12), tile = document.createElement('canvas');
-    tile.width = w; tile.height = h - blend;
-    const t = tile.getContext('2d'); t.drawImage(img, 0, 0);
-    const strip = document.createElement('canvas'); strip.width = w; strip.height = blend;
-    const c = strip.getContext('2d'); c.drawImage(img, 0, h - blend, w, blend, 0, 0, w, blend);
-    const fade = c.createLinearGradient(0, 0, 0, blend); fade.addColorStop(0, 'rgba(0,0,0,0)'); fade.addColorStop(1, 'rgba(0,0,0,1)');
-    c.globalCompositeOperation = 'destination-out'; c.fillStyle = fade; c.fillRect(0, 0, w, blend);
-    t.drawImage(strip, 0, 0);
+  // mirror：再接一段左右鏡射的同一張圖（樹不會倒），兩段為一個循環，重複感少一半
+  function makeSeamless(img, blendRatio = .12, mirror = false) {
+    const w = img.naturalWidth, h = img.naturalHeight, blend = Math.round(h * blendRatio), seg = h - blend, count = mirror ? 2 : 1;
+    const tile = document.createElement('canvas'); tile.width = w; tile.height = seg * count;
+    const t = tile.getContext('2d');
+    // 取出原圖的一段（可左右鏡射）
+    const part = (flip, sy, sh) => {
+      const c = document.createElement('canvas'); c.width = w; c.height = sh;
+      const x = c.getContext('2d'); if (flip) { x.translate(w, 0); x.scale(-1, 1); }
+      x.drawImage(img, 0, sy, w, sh, 0, 0, w, sh);
+      return c;
+    };
+    for (let k = 0; k < count; k++) {
+      t.drawImage(part(k % 2 === 1, 0, seg), 0, k * seg);
+      // 把「上一段」沒用到的尾巴淡入疊在這一段的最上面，兩段之間就接得起來
+      const strip = part(((k - 1 + count) % count) % 2 === 1, seg, blend), c = strip.getContext('2d');
+      const fade = c.createLinearGradient(0, 0, 0, blend); fade.addColorStop(0, 'rgba(0,0,0,0)'); fade.addColorStop(1, 'rgba(0,0,0,1)');
+      c.setTransform(1, 0, 0, 1, 0, 0); c.globalCompositeOperation = 'destination-out'; c.fillStyle = fade; c.fillRect(0, 0, w, blend);
+      t.drawImage(strip, 0, k * seg);
+    }
     return tile;
   }
   const lanes = [-0.29, 0, 0.29];
@@ -77,7 +106,16 @@
     { id: 'original', name: '原版森林', src: 'assets/forest-loop.png' },
     { id: 'sunlit', name: '暖陽疏林', src: 'assets/forest-sunlit.png' },
     { id: 'fern', name: '蕨葉密林', src: 'assets/forest-fern.png' },
-    { id: 'mist', name: '薄霧森林', src: 'assets/forest-mist.png' }
+    { id: 'mist', name: '薄霧森林', src: 'assets/forest-mist.png' },
+    // 簡約風：扁平色塊、樹木左右錯開，四張只換配色；圖很乾淨，接縫淡入縮短到 4% 才不會看到半透明的樹
+    { id: 'simple-warm', name: '簡約・暖綠', src: 'assets/forest-simple-warm.png', blend: .04 },
+    { id: 'simple-sunny', name: '簡約・陽光', src: 'assets/forest-simple-sunny.png', blend: .04 },
+    { id: 'simple-fern', name: '簡約・蕨林', src: 'assets/forest-simple-fern.png', blend: .04 },
+    { id: 'simple-mist', name: '簡約・霧林', src: 'assets/forest-simple-mist.png', blend: .04 },
+    // 介於原版與簡約之間的樣張
+    { id: 'cozy-warm', name: '清爽・暖綠（樣張）', src: 'assets/forest-cozy-warm.png', blend: .06 },
+    // 依參考圖風格、細節略少的樣張
+    { id: 'ref-warm', name: '參考圖風格（樣張）', src: 'assets/forest-ref-warm.png', blend: .1 }
   ];
   const BACKGROUND_KEY = 'forest-runner-background';
   // backgroundChoice：選單上選的；backgroundShown：畫面上實際載入成功的
@@ -91,7 +129,7 @@
     document.querySelectorAll('.background-status').forEach(el => { el.textContent = '背景載入中…'; });
     next.onload = () => {
       if (request !== backgroundRequest) return;
-      art.background = makeSeamless(next); backgroundOffset = 0; backgroundChoice = backgroundShown = id;
+      art.background = makeSeamless(next, definition.blend, definition.mirror); backgroundOffset = 0; backgroundChoice = backgroundShown = id;
       try { localStorage.setItem(BACKGROUND_KEY, id); } catch (e) { /* 本次仍可切換 */ }
       syncBackgroundControls();
     };
@@ -176,10 +214,12 @@
 
   function reset(stageIndex = currentStage) {
     // 開場留 1.3 秒給關卡橫幅，避免一開始就撞上東西
-    score = 0; available = 0; distance = 0; speed = stages[stageIndex].speed[0]; spawnTimer = 1.3; objects = []; particles = []; floaters = [];
+    score = 0; speed = stageAt(stageIndex).speed[0]; spawnTimer = 1.3; objects = []; particles = []; floaters = [];
     backgroundOffset = 0; hearts = MAX_HEARTS; shake = 0; safeLane = 1; jumpBuffer = 0;
-    collected = 0; combo = 0; bestCombo = 0; readyTimer = 0;
-    currentStage = stageIndex; ui.stageLabel.textContent = stages[currentStage].code;
+    combo = 0; bestCombo = 0; readyTimer = 0;
+    tutorial = stageIndex < 0 ? { step: 0, wait: 1.6, obj: null, need: null } : null;
+    ui.shell.classList.toggle('is-tutorial', stageIndex < 0);
+    currentStage = stageIndex; ui.stageLabel.textContent = stageAt(currentStage).code;
     player.lane = 1; player.x = player.targetX = laneX(1); player.jump = player.jumpV = player.hurt = 0;
     updateHUD();
   }
@@ -187,14 +227,16 @@
     blurFocus();
     reset(stageIndex); state = 'playing'; closeOverlays(); enterStage(stageIndex); last = performance.now();
   }
-  function closeOverlays() { [ui.start, ui.pauseScreen, ui.over, ui.finish, ui.select].forEach(e => e.classList.remove('is-visible')); }
+  function closeOverlays() { hideTeach(); [ui.start, ui.pauseScreen, ui.over, ui.finish, ui.select].forEach(e => e.classList.remove('is-visible')); }
   function showHome() { state = 'menu'; closeOverlays(); renderStageSelect(); ui.start.classList.add('is-visible'); }
   function showStageSelect() { state = 'menu'; closeOverlays(); renderStageSelect(); ui.select.classList.add('is-visible'); }
   function blurFocus() { if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); }
-  function pauseGame() { if (state !== 'playing' && state !== 'ready') return; state = 'paused'; ui.pauseScreen.classList.add('is-visible'); }
+  function pauseGame() { if (state !== 'playing' && state !== 'ready' && state !== 'teach') return; pausedFrom = state; state = 'paused'; ui.pauseScreen.classList.add('is-visible'); }
   // 繼續時先停 0.8 秒讓手指回到位置，不會一按繼續就撞上
   function resumeGame() {
     if (state !== 'paused') return;
+    // 教學提示途中暫停：回到提示畫面繼續等玩家操作
+    if (pausedFrom === 'teach' && tutorial) { blurFocus(); state = 'teach'; ui.pauseScreen.classList.remove('is-visible'); return; }
     blurFocus(); state = 'ready'; readyTimer = .8; ui.pauseScreen.classList.remove('is-visible'); last = performance.now();
     ui.stageBanner.textContent = '準備…'; ui.stageBanner.classList.add('show');
     clearTimeout(stageBannerTimer); stageBannerTimer = setTimeout(() => ui.stageBanner.classList.remove('show'), 800);
@@ -202,16 +244,16 @@
   function gameOver() {
     if (state !== 'dying') return;
     state = 'over';
-    ui.finalScore.textContent = score; ui.finalDistance.textContent = Math.round(distance);
-    const best = progress.scores[currentStage];
-    ui.best.textContent = `${stages[currentStage].code}｜${stages[currentStage].name}${best ? `｜最高 ${best} 分` : ''}`;
+    const stage = stageAt(currentStage);
+    ui.finalScore.textContent = score; ui.finalDistance.textContent = Math.max(0, stage.target - score);
+    ui.best.textContent = `${stage.code}｜${stage.name}｜目標 ${stage.target} 分`;
     setTimeout(() => ui.over.classList.add('is-visible'), 450);
   }
   function enterStage(index) {
     currentStage = index;
-    const stage = stages[index];
+    const stage = stageAt(index);
     ui.stageLabel.textContent = stage.code;
-    ui.stageBanner.innerHTML = `<small>${stage.code}</small><br>${stage.name}` + (index === 0 ? '<br><small class="banner-tip">← 點左半邊　點右半邊 →　下方按鈕跳躍</small>' : '');
+    ui.stageBanner.innerHTML = `<small>${stage.code}</small><br>${stage.name}` + (index >= 0 ? `<br><small class="banner-tip">拿到 ${stage.target} 分就過關</small>` : '') + (index === 0 ? '<br><small class="banner-tip">← 點左半邊　點右半邊 →　下方按鈕跳躍</small>' : '');
     ui.stageBanner.classList.add('show');
     clearTimeout(stageBannerTimer);
     stageBannerTimer = setTimeout(() => ui.stageBanner.classList.remove('show'), 1700);
@@ -219,11 +261,18 @@
   function finishGame() {
     if (state !== 'playing') return;
     state = 'won';
-    const stage = stages[currentStage], isLast = currentStage === stages.length - 1;
-    const ratio = available > 0 ? Math.min(1, collected / available) : 0;
-    const earned = starRatios.filter(r => ratio >= r).length;
-    const isRecord = score > (progress.scores[currentStage] || 0);
-    progress.scores[currentStage] = Math.max(progress.scores[currentStage] || 0, score);
+    if (tutorial) {
+      hideTeach();
+      ui.winScore.textContent = score; ui.completeCode.textContent = '教學完成'; ui.completeTitle.textContent = '準備好了！';
+      ui.completeMessage.textContent = '去森林裡找敖尹吧。'; ui.stars.hidden = true; ui.collect.textContent = '';
+      ui.next.hidden = false; ui.next.textContent = '開始冒險';
+      burst(player.x, player.y - 35, '#ffe28b', 24); sfx.win();
+      setTimeout(() => ui.finish.classList.add('is-visible'), 450);
+      return;
+    }
+    ui.stars.hidden = false; ui.next.textContent = '前往下一關';
+    const stage = stageAt(currentStage), isLast = currentStage === stages.length - 1;
+    const earned = Math.max(1, Math.min(3, hearts));
     progress.stars[currentStage] = Math.max(progress.stars[currentStage] || 0, earned);
     if (currentStage < stages.length - 1) progress.unlocked = Math.max(progress.unlocked, currentStage + 1);
     saveProgress();
@@ -232,8 +281,7 @@
     ui.completeTitle.textContent = isLast ? '找到敖尹了！' : `${stage.name}完成！`;
     ui.completeMessage.textContent = isLast ? '敖尹在森林深處等著小煎餅。' : '下一段森林道路已經開啟。';
     ui.stars.textContent = `${'★'.repeat(earned)}${'☆'.repeat(3-earned)}`;
-    const nextRatio = starRatios[earned];
-    ui.collect.textContent = `收集率 ${Math.round(ratio * 100)}%` + (bestCombo >= COMBO_STEP ? `｜最高 ${bestCombo} 連擊` : '') + (isRecord ? '｜新紀錄！' : '') + (nextRatio ? `｜${Math.round(nextRatio * 100)}% 可得 ${earned + 1} 星` : '');
+    ui.collect.textContent = `剩 ${hearts} 顆 ❤` + (bestCombo >= COMBO_STEP ? `｜最高 ${bestCombo} 連擊` : '') + (earned < 3 ? '｜不被撞到可得 3 星' : '');
     ui.next.hidden = currentStage >= stages.length - 1;
     burst(player.x, player.y - 35, '#ffe28b', 24);
     sfx.win();
@@ -243,7 +291,7 @@
     ui.stageGrid.innerHTML = stages.map((stage, index) => {
       const locked = index > progress.unlocked;
       const stars = progress.stars[index] || 0;
-      const scoreText = progress.scores[index] ? `最高 ${progress.scores[index]} 分` : `${stage.length} 公尺`;
+      const scoreText = `目標 ${stage.target} 分`;
       return `<button class="stage-option" data-stage="${index}" ${locked ? 'disabled' : ''}>
         <small>${stage.code}</small><strong>${stage.name}</strong>
         <span class="stage-meta"><span>${'★'.repeat(stars)}${'☆'.repeat(3-stars)}</span><span>${locked ? '通過前一關解鎖' : scoreText}</span></span>
@@ -255,13 +303,69 @@
     });
   }
 
+  // ===== 教學關卡 =====
+  function tutorialSeen() { try { return localStorage.getItem(TUTORIAL_KEY) === 'done'; } catch (e) { return true; } }
+  function startTutorial() { try { localStorage.setItem(TUTORIAL_KEY, 'done'); } catch (e) { /* 下次仍會再出現 */ } startGame(TUTORIAL); }
+  function hideTeach() {
+    ui.teachTip.classList.remove('show'); ui.teachZone.className = 'teach-zone'; ui.jumpBtn.classList.remove('teach-pulse');
+  }
+  // 暫停遊戲、顯示提示，等玩家做出 need 指定的動作
+  function askTutorial(need, text) {
+    state = 'teach'; tutorial.need = need;
+    const [action, keys] = teachActions[need], desktop = window.matchMedia && matchMedia('(pointer: fine)').matches;
+    ui.teachTip.innerHTML = `${text}<br>${action}` + (desktop ? `<small>${keys}</small>` : '');
+    ui.teachTip.classList.add('show');
+    const zone = need === 'left' ? 'left' : need === 'right' ? 'right' : need === 'move' ? (player.lane === 0 ? 'right' : player.lane === 2 ? 'left' : 'both') : '';
+    ui.teachZone.className = 'teach-zone' + (zone ? ' ' + zone : '');
+    ui.jumpBtn.classList.toggle('teach-pulse', need === 'jump');
+  }
+  // 提示中做對了回傳 true 並讓遊戲繼續；做錯就晃一下提示框
+  function answerTutorial(ok) {
+    if (!ok) { ui.teachTip.classList.remove('nudge'); void ui.teachTip.offsetWidth; ui.teachTip.classList.add('nudge'); return false; }
+    hideTeach(); state = 'playing'; last = performance.now(); showToast('很好！');
+    return true;
+  }
+  function updateTutorial(dt) {
+    const t = tutorial, step = tutorialSteps[t.step];
+    if (!t.obj) {
+      t.wait -= dt; if (t.wait > 0) return;
+      if (!step) { finishGame(); return; }
+      const make = (type, kind, lane, y = -90) => { const o = { type, kind, lane, y, hit: false, phase: 0 }; objects.push(o); return o; };
+      if (step.make === 'pickup') {
+        // 放在角色旁邊那一線；角色已經靠邊就換另一側，提示文字會跟著實際方向
+        let dir = step.dir; if (player.lane + dir < 0 || player.lane + dir > 2) dir = -dir;
+        t.obj = make('pickup', step.kind, player.lane + dir);
+      } else if (step.make === 'wall') { [0, 1, 2].forEach(l => { t.obj = make('obstacle', step.kind, l); }); }
+      else if (step.make === 'enemy') t.obj = make('enemy', step.kind, player.lane);
+      else { for (let i = 0; i < 3; i++) make('pickup', 'acorn', player.lane, -90 - i * 62); t.step++; t.wait = 4.2; }
+      return;
+    }
+    const dy = t.obj.y - player.y;
+    if (dy < step.trigger) return;
+    // 玩家剛好自己在空中：等落地再問；如果已經自己跳過去了就不問
+    if (step.make === 'wall' && player.jump > 0 && dy < 40) return;
+    let need = null;
+    if (step.make === 'wall') { if (dy < 40) need = 'jump'; }
+    else if (step.make === 'pickup') { if (t.obj.lane !== player.lane) need = t.obj.lane < player.lane ? 'left' : 'right'; }
+    else if (t.obj.lane === player.lane) need = 'move';
+    t.obj = null; t.step++; t.wait = 2.4;
+    if (need) askTutorial(need, step.text);
+  }
+
   function move(dir) {
+    if (state === 'teach') {
+      const need = tutorial.need, target = player.lane + dir;
+      if (!answerTutorial((need === 'left' && dir < 0) || (need === 'right' && dir > 0) || (need === 'move' && target >= 0 && target <= 2))) return;
+    }
     if (state !== 'playing') return;
     player.lane = Math.max(0, Math.min(2, player.lane + dir));
     player.targetX = laneX(player.lane);
   }
   // 落地前一小段時間按跳也會記住，落地立刻起跳
-  function jump() { if (state === 'playing') jumpBuffer = .25; }
+  function jump() {
+    if (state === 'teach' && !answerTutorial(tutorial.need === 'jump')) return;
+    if (state === 'playing') jumpBuffer = .25;
+  }
   function doJump() { player.jumpV = JUMP_V; player.jump = 1; jumpBuffer = 0; burst(player.x, player.y + 24, '#e9efcf', 5); sfx.jump(); }
   function randomHazard(stage) {
     if (Math.random() < .5) { const r = Math.random(); return { type: 'enemy', kind: stage.snake && r < .3 ? 'snake' : r < .62 ? 'bear' : 'caterpillar' }; }
@@ -269,7 +373,7 @@
   }
   // 活路：safeLane 永遠不放危險物；每次最多往旁邊挪一格，兩排之間的距離足夠換線
   function spawnObject() {
-    const stage = stages[currentStage];
+    const stage = stageAt(currentStage);
     if (Math.random() < .3) safeLane = Math.max(0, Math.min(2, safeLane + (Math.random() < .5 ? -1 : 1)));
     const others = [0, 1, 2].filter(l => l !== safeLane);
     let lane;
@@ -304,14 +408,13 @@
     if (state === 'dying') { player.hurt = Math.max(0, player.hurt - dt); updateParticles(dt); return; }
     if (state === 'ready') { readyTimer -= dt; if (readyTimer <= 0) state = 'playing'; return; }
     if (state !== 'playing') return;
-    const stage = stages[currentStage];
+    const stage = stageAt(currentStage);
     const tileHeight = art.background ? W * art.background.height / art.background.width : H;
     backgroundOffset += speed * dt * .38;
     while (backgroundOffset >= tileHeight) backgroundOffset -= tileHeight;
-    distance += dt * speed * .032;
-    const p = Math.min(1, distance / stage.length);
+    // 難度跟著分數進度走：越接近目標越快
+    const p = Math.max(0, Math.min(1, score / stage.target));
     speed = stage.speed[0] + (stage.speed[1] - stage.speed[0]) * p;
-    if (distance >= stage.length) { finishGame(); return; }
     player.x += (player.targetX - player.x) * Math.min(1, dt * 13);
     if (jumpBuffer > 0) { jumpBuffer -= dt; if (player.jump <= 0 && player.jumpV <= 0) doJump(); }
     if (player.jump > 0 || player.jumpV > 0) {
@@ -320,8 +423,9 @@
       if (player.jump <= 0) { player.jump = 0; player.jumpV = 0; }
     }
     player.hurt = Math.max(0, player.hurt - dt);
-    spawnTimer -= dt;
-    if (spawnTimer <= 0) { const extra = spawnObject(); spawnTimer = stage.gap[0] + (stage.gap[1] - stage.gap[0]) * p + Math.random() * .3 + extra; }
+    if (tutorial) { updateTutorial(dt); if (state !== 'playing') { updateHUD(); return; } }
+    else spawnTimer -= dt;
+    if (!tutorial && spawnTimer <= 0) { const extra = spawnObject(); spawnTimer = stage.gap[0] + (stage.gap[1] - stage.gap[0]) * p + Math.random() * .3 + extra; }
 
     for (const o of objects) {
       o.y += speed * dt;
@@ -335,12 +439,11 @@
         }
       }
       if (state !== 'playing') break;
-      // 錯過的道具也算進本局可拿總分
-      if (o.type === 'pickup' && !o.counted && o.y > player.y + PICKUP_RANGE) { o.counted = true; available += pickupDefs[o.kind].score; }
     }
     objects = objects.filter(o => o.y < H + 130 && !o.remove);
     updateParticles(dt);
     updateHUD();
+    if (!tutorial && state === 'playing' && score >= stage.target) finishGame();
   }
   function updateParticles(dt) {
     particles.forEach(p => { p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 170 * dt; p.life -= dt; });
@@ -351,14 +454,14 @@
 
   function collide(o) {
     if (o.type === 'pickup') {
-      o.hit = o.remove = o.counted = true;
+      o.hit = o.remove = true;
       if (o.kind === 'heart') {
         hearts = Math.min(MAX_HEARTS, hearts + 1);
         floatText(laneX(o.lane), o.y - 30, '❤ +1', '#ffb3ad'); burst(laneX(o.lane), o.y, '#ff9c94', 12); sfx.heart();
         return;
       }
       const base = pickupDefs[o.kind].score;
-      score += base; collected += base; available += base;
+      score += base;
       floatText(laneX(o.lane), o.y - 30, pickupDefs[o.kind].label, '#fff1b0'); burst(laneX(o.lane), o.y, '#ffe08b', 10);
       combo++; bestCombo = Math.max(bestCombo, combo);
       if (combo % COMBO_STEP === 0) {
@@ -372,6 +475,9 @@
       if (o.type === 'enemy') {
         score = Math.max(0, score + enemyDefs[o.kind].score); floatText(player.x, player.y - 70, enemyDefs[o.kind].label, '#ffb3a6');
         player.hurt = .75; shake = .18; burst(player.x, player.y, '#ef9181', 8); sfx.enemy();
+      } else if (tutorial) {
+        // 教學關卡撞到不扣心，只提醒
+        shake = .25; player.hurt = 1; burst(player.x, player.y, '#ef9181', 10); sfx.crash(); showToast('正式關卡撞到會少一顆 ❤', true);
       } else {
         hearts--; shake = .35; player.hurt = 1.2; burst(player.x, player.y, '#ef9181', 12); sfx.crash();
         if (navigator.vibrate) navigator.vibrate(hearts > 0 ? 80 : 200);
@@ -384,9 +490,9 @@
     }
   }
   function updateHUD() {
-    const stage = stages[currentStage];
-    ui.score.textContent = score; ui.distance.textContent = Math.min(stage.length, Math.round(distance)); ui.goal.textContent = stage.length;
-    ui.progress.style.width = `${Math.min(100, distance / stage.length * 100)}%`;
+    const stage = stageAt(currentStage);
+    ui.score.textContent = score; ui.goal.textContent = stage.target;
+    ui.progress.style.width = `${Math.max(0, Math.min(100, score / stage.target * 100))}%`;
     ui.hearts.textContent = '❤'.repeat(Math.max(0, hearts)) + '♡'.repeat(Math.max(0, MAX_HEARTS - hearts));
     ui.hearts.hidden = MAX_HEARTS <= 1;
     ui.combo.textContent = combo >= 2 ? `連擊 ×${combo}` : ''; ui.combo.classList.toggle('show', combo >= 2);
@@ -478,12 +584,14 @@
   function draw() {
     ctx.clearRect(0,0,W,H); ctx.save();
     if (shake > 0) ctx.translate((Math.random()-.5)*shake*30, (Math.random()-.5)*shake*30);
-    drawGround();const tints=['rgba(226,191,112,.02)','rgba(102,132,104,.05)','rgba(25,55,43,.13)','rgba(82,55,79,.10)','rgba(247,210,115,.08)'];ctx.fillStyle=tints[currentStage];ctx.fillRect(-20,-20,W+40,H+40);objects.slice().sort((a,b)=>a.y-b.y).forEach(drawObject);drawPlayer();particles.forEach(p=>{ctx.globalAlpha=Math.max(0,p.life*2);ctx.fillStyle=p.color;ctx.fillRect(p.x-p.size/2,p.y-p.size/2,p.size,p.size);});ctx.globalAlpha=1;drawFloaters();
+    drawGround();const tints=['rgba(226,191,112,.02)','rgba(102,132,104,.05)','rgba(25,55,43,.13)','rgba(82,55,79,.10)','rgba(247,210,115,.08)'];ctx.fillStyle=tints[currentStage]||'rgba(0,0,0,0)';ctx.fillRect(-20,-20,W+40,H+40);objects.slice().sort((a,b)=>a.y-b.y).forEach(drawObject);drawPlayer();particles.forEach(p=>{ctx.globalAlpha=Math.max(0,p.life*2);ctx.fillStyle=p.color;ctx.fillRect(p.x-p.size/2,p.y-p.size/2,p.size,p.size);});ctx.globalAlpha=1;drawFloaters();
     ctx.restore();
   }
   function loop(now) { const dt=Math.min(.035,(now-last)/1000||0);last=now;update(dt);draw();requestAnimationFrame(loop); }
 
-  $('continueBtn').onclick=()=>startGame(progress.unlocked);
+  // 第一次玩（沒有任何進度）先進教學關卡
+  $('continueBtn').onclick=()=>(!tutorialSeen()&&progress.unlocked===0&&!progress.stars[0])?startTutorial():startGame(progress.unlocked);
+  $('tutorialBtn').onclick=startTutorial;
   $('stageSelectBtn').onclick=showStageSelect;
   $('stageBackBtn').onclick=showHome;
   $('restartBtn').onclick=()=>startGame(currentStage);

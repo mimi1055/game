@@ -20,7 +20,7 @@
         <div id="hearts" class="hearts" aria-label="剩餘愛心">❤❤❤</div>
         <div id="combo" class="combo" aria-hidden="true"></div>
       </div>
-      <div class="distance"><span id="distance">0</span> / <span id="goalDistance">90</span> m</div>
+      <div class="distance">目標 <span id="goalDistance">40</span> 分</div>
       <button id="pauseBtn" class="icon-button" aria-label="暫停遊戲">Ⅱ</button>
     </header>
     <div class="stage-track">
@@ -40,7 +40,8 @@
         <button id="continueBtn" class="primary-button">繼續冒險</button>
         <button id="stageSelectBtn" class="secondary-button">選擇關卡</button>
         <label class="background-picker">測試背景<select class="background-select" aria-label="首頁背景選擇"></select><small class="background-status" role="status"></small></label>
-        <p class="hint">共 <span id="heartCount">3</span> 顆 ❤，撞到石頭、木頭會少一顆<br>點左／右半邊換線，按下方按鈕跳躍<br>連續撿到不被撞，每 5 連擊加分</p>
+        <p class="hint">分數達到目標就過關，沒有時間限制<br>共 <span id="heartCount">3</span> 顆 ❤，撞到石頭、木頭少一顆，扣完重來<br>點左／右半邊換線，按下方按鈕跳躍<br>連續撿到不被撞，每 5 連擊加分</p>
+        <button id="tutorialBtn" class="text-button">📖 玩法教學</button>
         <button class="text-button sound-toggle">🔊 音效：開</button>
       </div>
     </section>
@@ -68,11 +69,11 @@
 
     <section id="gameOverScreen" class="overlay">
       <div class="card compact-card">
-        <p class="eyebrow">旅程結束</p>
-        <h2>跑了 <span id="finalDistance">0</span> 公尺</h2>
+        <p class="eyebrow">愛心用完了</p>
+        <h2>還差 <span id="finalDistance">0</span> 分</h2>
         <div class="final-score"><small>總分</small><strong id="finalScore">0</strong></div>
         <p id="bestText" class="best-text"></p>
-        <button id="restartBtn" class="primary-button">再跑一次</button>
+        <button id="restartBtn" class="primary-button">重來這一關</button>
         <button id="gameOverHomeBtn" class="text-button">返回選擇關卡</button>
       </div>
     </section>
@@ -91,6 +92,8 @@
       </div>
     </section>
 
+    <div id="teachZone" class="teach-zone" aria-hidden="true"></div>
+    <div id="teachTip" class="teach-tip" role="status"></div>
     <div id="toast" class="toast" aria-live="polite"></div>
 
     <button id="jumpBtn" class="jump-button" aria-label="跳起"><span>↑</span><small>JUMP</small></button>

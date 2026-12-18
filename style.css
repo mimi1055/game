@@ -75,6 +75,13 @@ button { font: inherit; color: inherit; border: 0; cursor: pointer; user-select:
 .wallpaper-button { display: block; box-sizing: border-box; margin-top: 12px; text-align: center; text-decoration: none; }
 .wallpaper-link { display: block; text-decoration: none; }
 .wallpaper-button[hidden], .wallpaper-link[hidden] { display: none; }
+/* 桌布預覽：疊在過關畫面／首頁上面；圖片要能長按存到相簿 */
+.wallpaper-overlay { z-index: 9; }
+.wallpaper-card { padding: 20px 20px 18px; max-height: calc(100dvh - 32px); overflow-y: auto; touch-action: pan-y; }
+.wallpaper-card .eyebrow { margin-bottom: 10px; }
+.wallpaper-image { display: block; margin: 0 auto; max-width: 100%; max-height: calc(100dvh - 270px); border-radius: 14px; box-shadow: 0 6px 18px rgba(14,26,18,.25);
+  -webkit-touch-callout: default; -webkit-user-select: auto; user-select: auto; touch-action: auto; pointer-events: auto; }
+.wallpaper-hint { margin: 12px 0 0; color: #637262; font-size: 14px; font-weight: 800; }
 .primary-button:active { transform: translateY(3px); box-shadow: 0 2px 0 #3c543e; }
 .secondary-button { width: 100%; margin-top: 12px; padding: 13px 18px; border: 2px solid #80927b; border-radius: 16px; color: #536953; background: rgba(255,255,255,.38); font-size: 16px; font-weight: 900; }
 .hint { margin: 19px 0 0; color: #6a7369; font-size: 12px; }

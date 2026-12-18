@@ -7,7 +7,7 @@
   const ui = {
     score: $('score'), goal: $('goalDistance'), hearts: $('hearts'), combo: $('combo'), progress: $('progressFill'), pause: $('pauseBtn'), start: $('startScreen'),
     pauseScreen: $('pauseScreen'), over: $('gameOverScreen'), finish: $('finishScreen'), select: $('stageSelectScreen'), toast: $('toast'),
-    wallpaper: $('wallpaperBtn'), homeWallpaper: $('homeWallpaperLink'),
+    wallpaper: $('wallpaperBtn'), homeWallpaper: $('homeWallpaperLink'), wallpaperScreen: $('wallpaperScreen'),
     finalScore: $('finalScore'), finalDistance: $('finalDistance'), best: $('bestText'),
     shell: document.querySelector('.game-shell'), teachTip: $('teachTip'), teachZone: $('teachZone'), jumpBtn: $('jumpBtn'),
     stageLabel: $('stageLabel'), stageBanner: $('stageBanner'), winScore: $('winScore'), stageGrid: $('stageGrid'),
@@ -218,7 +218,7 @@
     reset(stageIndex); state = 'playing'; closeOverlays(); enterStage(stageIndex); last = performance.now();
     syncMusic();
   }
-  function closeOverlays() { hideTeach(); [ui.start, ui.pauseScreen, ui.over, ui.finish, ui.select].forEach(e => e.classList.remove('is-visible')); }
+  function closeOverlays() { hideTeach(); [ui.start, ui.pauseScreen, ui.over, ui.finish, ui.select, ui.wallpaperScreen].forEach(e => e.classList.remove('is-visible')); }
   function showHome() { state = 'menu'; syncMusic(); closeOverlays(); renderStageSelect(); ui.start.classList.add('is-visible'); }
   function showStageSelect() { state = 'menu'; syncMusic(); closeOverlays(); renderStageSelect(); ui.select.classList.add('is-visible'); }
   function blurFocus() { if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); }
@@ -596,6 +596,9 @@
   $('gameOverHomeBtn').onclick=showStageSelect;
   $('finishHomeBtn').onclick=showStageSelect;
   document.querySelectorAll('.go-home').forEach(b => { b.onclick = showHome; });
+  // 桌布：先跳出大圖（手機長按存相簿），也附下載按鈕；關閉後回到原本畫面
+  ui.wallpaper.onclick = ui.homeWallpaper.onclick = () => ui.wallpaperScreen.classList.add('is-visible');
+  $('wallpaperCloseBtn').onclick = () => ui.wallpaperScreen.classList.remove('is-visible');
   $('nextStageBtn').onclick=()=>startGame(Math.min(stages.length-1,currentStage+1));
   $('resumeBtn').onclick=resumeGame;ui.pause.onclick=()=>{blurFocus();state==='paused'?resumeGame():pauseGame();};
   document.querySelectorAll('.sound-toggle').forEach(b=>b.onclick=toggleSound); renderSoundButtons();

@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no" />
   <meta name="theme-color" content="#27382d" />
   <title>小煎餅的尋找敖尹大冒險</title>
-  <link rel="stylesheet" href="style.css?v=20261219" />
+  <link rel="stylesheet" href="style.css?v=20261219b" />
 </head>
 <body>
   <main class="game-shell" aria-label="小煎餅的尋找敖尹大冒險遊戲">
@@ -40,7 +40,7 @@
         <button id="continueBtn" class="primary-button">繼續冒險</button>
         <button id="stageSelectBtn" class="secondary-button">選擇關卡</button>
         <p class="hint">分數達到目標就過關，沒有時間限制<br>共 <span id="heartCount">3</span> 顆 ❤，撞到石頭、木頭少一顆，扣完重來<br>點左／右半邊換線，按下方按鈕跳躍<br>連續撿到不被撞，每 5 連擊加分</p>
-        <a id="homeWallpaperLink" class="text-button wallpaper-link" href="assets/wallpaper/ending-wallpaper.png" download="小煎餅與敖尹-通關桌布.png" hidden>🎁 下載通關桌布</a>
+        <button id="homeWallpaperLink" class="text-button wallpaper-link" hidden>🎁 下載通關桌布</button>
         <button id="tutorialBtn" class="text-button">📖 玩法教學</button>
         <button class="text-button sound-toggle">🔊 音效：開</button>
         <p class="credit">角色與小物件繪師：宵羊<br>背景：AI 輔助生成<br>BGM：たう / bgmusic.jp</p>
@@ -80,6 +80,16 @@
       </div>
     </section>
 
+    <section id="wallpaperScreen" class="overlay wallpaper-overlay">
+      <div class="card wallpaper-card">
+        <p class="eyebrow">通關禮物</p>
+        <img class="wallpaper-image" src="assets/wallpaper/ending-wallpaper.png" alt="小煎餅與敖尹 通關桌布" loading="lazy" />
+        <p class="wallpaper-hint">手機：長按圖片 →「儲存到相簿」</p>
+        <a class="primary-button wallpaper-button" href="assets/wallpaper/ending-wallpaper.png" download="小煎餅與敖尹-通關桌布.png">⬇ 下載桌布</a>
+        <button id="wallpaperCloseBtn" class="secondary-button">關閉</button>
+      </div>
+    </section>
+
     <section id="finishScreen" class="overlay">
       <div class="card compact-card finish-card">
         <p id="completeCode" class="eyebrow">STAGE CLEAR</p>
@@ -90,7 +100,7 @@
         <p id="completeMessage">下一段森林道路已經開啟。</p>
         <div class="final-score"><small>總分</small><strong id="winScore">0</strong></div>
         <button id="nextStageBtn" class="primary-button">前往下一關</button>
-        <a id="wallpaperBtn" class="primary-button wallpaper-button" href="assets/wallpaper/ending-wallpaper.png" download="小煎餅與敖尹-通關桌布.png" hidden>🎁 下載通關桌布</a>
+        <button id="wallpaperBtn" class="primary-button wallpaper-button" hidden>🎁 下載通關桌布</button>
         <button id="finishHomeBtn" class="secondary-button">選擇關卡</button>
         <button class="text-button go-home">🏠 返回首頁</button>
       </div>
@@ -102,6 +112,6 @@
 
     <button id="jumpBtn" class="jump-button" aria-label="跳起"><span>↑</span><small>JUMP</small></button>
   </main>
-  <script src="game.js?v=20261219"></script>
+  <script src="game.js?v=20261219b"></script>
 </body>
 </html>

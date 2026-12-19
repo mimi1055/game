@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no" />
   <meta name="theme-color" content="#27382d" />
   <title>小煎餅的尋找敖尹大冒險</title>
-  <link rel="stylesheet" href="style.css?v=20261219b" />
+  <link rel="stylesheet" href="style.css?v=20261219c" />
 </head>
 <body>
   <main class="game-shell" aria-label="小煎餅的尋找敖尹大冒險遊戲">
@@ -47,6 +47,15 @@
       </div>
     </section>
 
+    <section id="loadingScreen" class="overlay">
+      <div class="card compact-card">
+        <p class="eyebrow">載入中</p>
+        <p id="loadingText" aria-live="polite">森林準備中…</p>
+        <button id="loadingRetryBtn" class="primary-button" hidden>重試</button>
+        <button class="text-button go-home">🏠 返回首頁</button>
+      </div>
+    </section>
+
     <section id="stageSelectScreen" class="overlay">
       <div class="card stage-card">
         <p class="eyebrow">冒險地圖</p>
@@ -83,7 +92,7 @@
     <section id="wallpaperScreen" class="overlay wallpaper-overlay">
       <div class="card wallpaper-card">
         <p class="eyebrow">通關禮物</p>
-        <img class="wallpaper-image" src="assets/wallpaper/ending-wallpaper.png" alt="小煎餅與敖尹 通關桌布" loading="lazy" />
+        <img id="wallpaperImage" class="wallpaper-image" data-src="assets/wallpaper/ending-wallpaper.png" width="941" height="1672" alt="小煎餅與敖尹 通關桌布" />
         <p class="wallpaper-hint">手機：長按圖片 →「儲存到相簿」</p>
         <a class="primary-button wallpaper-button" href="assets/wallpaper/ending-wallpaper.png" download="小煎餅與敖尹-通關桌布.png">⬇ 下載桌布</a>
         <button id="wallpaperCloseBtn" class="secondary-button">關閉</button>
@@ -112,6 +121,6 @@
 
     <button id="jumpBtn" class="jump-button" aria-label="跳起"><span>↑</span><small>JUMP</small></button>
   </main>
-  <script src="game.js?v=20261219b"></script>
+  <script src="game.js?v=20261219c"></script>
 </body>
 </html>

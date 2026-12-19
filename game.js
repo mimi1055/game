@@ -8,6 +8,7 @@
     score: $('score'), goal: $('goalDistance'), hearts: $('hearts'), combo: $('combo'), progress: $('progressFill'), pause: $('pauseBtn'), start: $('startScreen'),
     pauseScreen: $('pauseScreen'), over: $('gameOverScreen'), finish: $('finishScreen'), select: $('stageSelectScreen'), toast: $('toast'),
     wallpaper: $('wallpaperBtn'), homeWallpaper: $('homeWallpaperLink'), wallpaperScreen: $('wallpaperScreen'),
+    loading: $('loadingScreen'), loadingText: $('loadingText'), loadingRetry: $('loadingRetryBtn'),
     finalScore: $('finalScore'), finalDistance: $('finalDistance'), best: $('bestText'),
     shell: document.querySelector('.game-shell'), teachTip: $('teachTip'), teachZone: $('teachZone'), jumpBtn: $('jumpBtn'),
     stageLabel: $('stageLabel'), stageBanner: $('stageBanner'), winScore: $('winScore'), stageGrid: $('stageGrid'),
@@ -75,10 +76,10 @@
   }
   const progress = loadProgress();
   let objects = [], particles = [], floaters = [], toastTimer = null;
+  const spriteSrc = { character: 'assets/character-sheet-pixel4.png', objects: 'assets/object-sheet-pixel4.png' };
   const art = {
-    character: Object.assign(new Image(), { src: 'assets/character-sheet-pixel4.png' }),
-    objects: Object.assign(new Image(), { src: 'assets/object-sheet-pixel4.png' }),
-    background: null // 由 selectBackground 載入後，換成 makeSeamless 做好的無縫圖塊
+    character: null, objects: null, // 由 loadSprites 載入
+    background: null // 由 loadBackground 載入後，換成 makeSeamless 做好的無縫圖塊
   };
   // 背景圖的上下緣本來接不起來；把最底下一段淡入疊到最上面，就能同方向一直往下接，不必上下翻轉
   // mirror：再接一段左右鏡射的同一張圖（樹不會倒），兩段為一個循環，重複感少一半
@@ -105,29 +106,53 @@
   }
   const lanes = [-0.29, 0, 0.29];
   const backgrounds = [
-    { id: 'original', name: '原版森林', src: 'assets/forest-loop.png' },
-    { id: 'sunlit', name: '暖陽疏林', src: 'assets/forest-sunlit.png' },
-    { id: 'fern', name: '蕨葉密林', src: 'assets/forest-fern.png' },
-    { id: 'mist', name: '薄霧森林', src: 'assets/forest-mist.png' }
+    { id: 'original', name: '原版森林', src: 'assets/forest-loop.webp' },
+    { id: 'sunlit', name: '暖陽疏林', src: 'assets/forest-sunlit.webp' },
+    { id: 'fern', name: '蕨葉密林', src: 'assets/forest-fern.webp' },
+    { id: 'mist', name: '薄霧森林', src: 'assets/forest-mist.webp' }
   ];
+  // 下載圖片：失敗或 30 秒沒回應就重試，最多 3 次
+  function loadImage(src, tries = 3) {
+    return new Promise((resolve, reject) => {
+      const img = new Image();
+      const timer = setTimeout(() => fail(), 30000);
+      const fail = () => {
+        clearTimeout(timer); img.onload = img.onerror = null; img.src = '';
+        if (tries <= 1) { reject(new Error(src)); return; }
+        setTimeout(() => loadImage(src, tries - 1).then(resolve, reject), 800);
+      };
+      img.onload = () => { clearTimeout(timer); resolve(img); };
+      img.onerror = fail;
+      img.src = src;
+    });
+  }
+  // 同一張圖只下載一次；失敗就忘掉，下次需要時重新下載
+  const pending = {};
+  function once(key, job) {
+    return pending[key] = pending[key] || job().catch(e => { delete pending[key]; throw e; });
+  }
+  const loadSprites = () => Promise.all(['character', 'objects'].map(k => once(k, () => loadImage(spriteSrc[k]).then(img => { art[k] = img; }))));
   // 每關用哪張背景寫在 stages 的 bg；做好的無縫圖塊存起來，換關時不必重做
   const backgroundTiles = {};
   let backgroundWanted = 'original';
-  function selectBackground(id) {
-    const definition = backgrounds.find(b => b.id === id) || backgrounds[0];
-    backgroundWanted = definition.id;
-    if (backgroundTiles[definition.id]) { art.background = backgroundTiles[definition.id]; return; }
-    const next = new Image();
-    next.onload = () => {
-      backgroundTiles[definition.id] = makeSeamless(next, definition.blend, definition.mirror);
-      // 載入期間若已換到別關，就只存起來不顯示；載入失敗時保留目前背景
-      if (backgroundWanted === definition.id) art.background = backgroundTiles[definition.id];
-    };
-    next.src = definition.src;
+  function loadBackground(id) {
+    const b = backgrounds.find(x => x.id === id) || backgrounds[0];
+    return once('bg-' + b.id, () => loadImage(b.src).then(img => {
+      backgroundTiles[b.id] = makeSeamless(img, b.blend, b.mirror);
+      if (backgroundWanted === b.id) art.background = backgroundTiles[b.id];
+    }));
   }
-  selectBackground('original');
-  // 其他背景先在背景載好，進關卡時直接換
-  backgrounds.forEach(b => { if (b.id !== 'original') { const img = new Image(); img.onload = () => { backgroundTiles[b.id] = backgroundTiles[b.id] || makeSeamless(img, b.blend, b.mirror); }; img.src = b.src; } });
+  function selectBackground(id) {
+    backgroundWanted = id;
+    if (backgroundTiles[id]) art.background = backgroundTiles[id];
+    else loadBackground(id).catch(() => { /* 保留目前背景 */ });
+  }
+  const stageReady = (i) => !!(art.character && art.objects && backgroundTiles[stageAt(i).bg]);
+  const loadStage = (i) => Promise.all([loadSprites(), loadBackground(stageAt(i).bg)]);
+  // 先載角色、道具和首頁背景，好了再一張一張載其他關的背景，避免在手機上互相搶網路
+  loadStage(0).catch(() => {}).then(async () => {
+    for (const b of backgrounds) await loadBackground(b.id).catch(() => {});
+  });
   const player = { lane: 1, x: 0, y: 0, targetX: 0, jump: 0, jumpV: 0, hurt: 0 };
   const pickupDefs = {
     pancake: { score: 10, label: '+10' }, berry: { score: 5, label: '+5' }, acorn: { score: 1, label: '+1' }, heart: { score: 0, label: '' }
@@ -171,7 +196,7 @@
   };
   // 背景音樂：BGM208 Lumi（たう / bgmusic.jp），一直循環播放（選單、暫停、結束都不停）
   // 只有關掉音效，或切到別的分頁／App 時才暫停
-  const music = Object.assign(new Audio('assets/audio/bgm-lumi.mp3'), { loop: true, preload: 'auto', volume: .3 });
+  const music = Object.assign(new Audio('assets/audio/bgm-lumi.mp3'), { loop: true, preload: 'none', volume: .3 });
   music.addEventListener('ended', () => { music.currentTime = 0; syncMusic(); }); // 少數瀏覽器 loop 失效時補播
   function syncMusic() {
     const want = sound.on && !document.hidden;
@@ -213,12 +238,27 @@
     player.lane = 1; player.x = player.targetX = laneX(1); player.jump = player.jumpV = player.hurt = 0;
     updateHUD();
   }
+  // 圖還沒好就先顯示「載入中」，好了自動開始；中途按返回首頁就取消
+  let loadingToken = 0;
+  async function waitForStage(stageIndex) {
+    const token = ++loadingToken;
+    ui.loadingText.textContent = '森林準備中…'; ui.loadingRetry.hidden = true;
+    ui.loading.classList.add('is-visible');
+    try { await loadStage(stageIndex); } catch (e) {
+      if (token !== loadingToken) return;
+      ui.loadingText.textContent = '圖片下載失敗，請檢查網路後再試一次。';
+      ui.loadingRetry.hidden = false; ui.loadingRetry.onclick = () => waitForStage(stageIndex);
+      return;
+    }
+    if (token === loadingToken) startGame(stageIndex);
+  }
   function startGame(stageIndex = currentStage) {
     blurFocus();
+    if (!stageReady(stageIndex)) { closeOverlays(); waitForStage(stageIndex); return; }
     reset(stageIndex); state = 'playing'; closeOverlays(); enterStage(stageIndex); last = performance.now();
     syncMusic();
   }
-  function closeOverlays() { hideTeach(); [ui.start, ui.pauseScreen, ui.over, ui.finish, ui.select, ui.wallpaperScreen].forEach(e => e.classList.remove('is-visible')); }
+  function closeOverlays() { loadingToken++; hideTeach(); [ui.loading, ui.start, ui.pauseScreen, ui.over, ui.finish, ui.select, ui.wallpaperScreen].forEach(e => e.classList.remove('is-visible')); }
   function showHome() { state = 'menu'; syncMusic(); closeOverlays(); renderStageSelect(); ui.start.classList.add('is-visible'); }
   function showStageSelect() { state = 'menu'; syncMusic(); closeOverlays(); renderStageSelect(); ui.select.classList.add('is-visible'); }
   function blurFocus() { if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); }
@@ -526,7 +566,7 @@
       ctx.restore(); return;
     }
     const spriteIndex = { pancake:0, berry:1, acorn:2, bear:3, snake:4, caterpillar:5, rock:6, log:7 }[o.kind];
-    if (art.objects.complete && art.objects.naturalWidth && spriteIndex !== undefined) {
+    if (art.objects && spriteIndex !== undefined) {
       const sw = art.objects.naturalWidth / 3, sh = art.objects.naturalHeight / 3;
       const sx = (spriteIndex % 3) * sw, sy = Math.floor(spriteIndex / 3) * sh;
       let dw = o.type === 'pickup' ? 112 : o.type === 'enemy' ? 142 : 155;
@@ -554,7 +594,7 @@
     ctx.save();ctx.translate(player.x,player.y-player.jump);if(player.hurt>0&&Math.floor(player.hurt*12)%2===0)ctx.globalAlpha=.35;
     ctx.fillStyle='rgba(34,49,38,.22)';ctx.beginPath();ctx.ellipse(0,35+player.jump,27-Math.min(12,player.jump/8),8,0,0,7);ctx.fill();
     const bob=state==='playing'?Math.sin(time*10)*2:0;ctx.translate(0,bob);
-    if (art.character.complete && art.character.naturalWidth) {
+    if (art.character) {
       const sw = art.character.naturalWidth / 2, sh = art.character.naturalHeight;
       const delta = player.targetX - player.x;
       // 第 1 格背面、第 2 格朝左側面；往右時把朝左的側面水平翻轉
@@ -583,7 +623,7 @@
     drawGround();const tints=['rgba(226,191,112,.02)','rgba(102,132,104,.05)','rgba(25,55,43,.13)','rgba(82,55,79,.10)','rgba(247,210,115,.08)'];ctx.fillStyle=tints[currentStage]||'rgba(0,0,0,0)';ctx.fillRect(-20,-20,W+40,H+40);objects.slice().sort((a,b)=>a.y-b.y).forEach(drawObject);drawPlayer();particles.forEach(p=>{ctx.globalAlpha=Math.max(0,p.life*2);ctx.fillStyle=p.color;ctx.fillRect(p.x-p.size/2,p.y-p.size/2,p.size,p.size);});ctx.globalAlpha=1;drawFloaters();
     ctx.restore();
   }
-  function loop(now) { const dt=Math.min(.035,(now-last)/1000||0);last=now;update(dt);draw();requestAnimationFrame(loop); }
+  function loop(now) { const dt=Math.min(.035,(now-last)/1000||0);last=now;requestAnimationFrame(loop);update(dt);draw(); }
 
   // 第一次玩（沒有任何進度）先進教學關卡
   $('continueBtn').onclick=()=>(!tutorialSeen()&&progress.unlocked===0&&!progress.stars[0])?startTutorial():startGame(progress.unlocked);
@@ -597,7 +637,10 @@
   $('finishHomeBtn').onclick=showStageSelect;
   document.querySelectorAll('.go-home').forEach(b => { b.onclick = showHome; });
   // 桌布：先跳出大圖（手機長按存相簿），也附下載按鈕；關閉後回到原本畫面
-  ui.wallpaper.onclick = ui.homeWallpaper.onclick = () => ui.wallpaperScreen.classList.add('is-visible');
+  ui.wallpaper.onclick = ui.homeWallpaper.onclick = () => {
+    const img = $('wallpaperImage'); if (!img.getAttribute('src') || (img.complete && !img.naturalWidth)) img.src = img.dataset.src; // 打開時才下載
+    ui.wallpaperScreen.classList.add('is-visible');
+  };
   $('wallpaperCloseBtn').onclick = () => ui.wallpaperScreen.classList.remove('is-visible');
   $('nextStageBtn').onclick=()=>startGame(Math.min(stages.length-1,currentStage+1));
   $('resumeBtn').onclick=resumeGame;ui.pause.onclick=()=>{blurFocus();state==='paused'?resumeGame():pauseGame();};
